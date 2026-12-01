@@ -511,6 +511,7 @@
     <div><label for="execFim">Fim</label><input type="time" id="execFim"></div>
   </div>
   <div class="acoes">
+    <button type="button" class="btn" id="execCancelar" title="Desfaz o check: a tarefa volta a não feita">Cancelar</button>
     <button type="button" class="btn" id="execPular" style="margin-left:auto">Pular</button>
     <button type="button" class="btn principal" id="execSalvar">Salvar</button>
   </div>
@@ -915,11 +916,12 @@ function linhaTarefa(t, chave, ehAtrasada = false) {
       window.nuvemMarcarFeita?.(t.compartilhada, check.checked);
       desenhar(); return;
     }
+    const antes = t.rec ? t.rec.feitas?.[chave] : t.feita; // para o Cancelar do pop-up desfazer
     if (t.rec) (t.rec.feitas ??= {})[chave] = check.checked; // recorrente: só neste dia
     else t.feita = check.checked;
     if (!check.checked) guardarExecucao(t, chave, null); // desmarcou: apaga o início/fim anotado
     salvar(); desenhar();
-    if (check.checked) perguntarExecucao(t, chave);
+    if (check.checked) perguntarExecucao(t, chave, antes);
   };
 
   const hora = document.createElement("span");
@@ -982,8 +984,10 @@ function guardarExecucao(t, chave, ex) {
 }
 const popupExec = document.getElementById("popupExec");
 let execPendente = null;
-function perguntarExecucao(t, chave) {
-  execPendente = { t, chave };
+let execConfirmado = false; // Salvar ou Pular; qualquer outro jeito de fechar (Cancelar, Esc, clique fora) desfaz o check
+function perguntarExecucao(t, chave, antes) {
+  execPendente = { t, chave, antes };
+  execConfirmado = false;
   document.getElementById("execTexto").textContent = t.texto;
   const hoje = chaveData(new Date());
   const cData = document.getElementById("execData");
@@ -992,7 +996,23 @@ function perguntarExecucao(t, chave) {
   document.getElementById("execFim").value = "";
   popupExec.showModal();
 }
-document.getElementById("execPular").onclick = () => popupExec.close();
+document.getElementById("execPular").onclick = () => { execConfirmado = true; popupExec.close(); };
+document.getElementById("execCancelar").onclick = () => popupExec.close();
+// Clique fora do pop-up (no fundo escuro) = Cancelar
+popupExec.addEventListener("click", e => {
+  if (e.target !== popupExec) return;
+  const r = popupExec.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) popupExec.close();
+});
+// Fechou sem Salvar/Pular: a tarefa volta a como estava antes do check (nada é guardado)
+popupExec.addEventListener("close", () => {
+  if (execConfirmado || !execPendente) return;
+  const { t, chave, antes } = execPendente;
+  if (t.rec) { if (antes === undefined) delete t.rec.feitas[chave]; else t.rec.feitas[chave] = antes; }
+  else if (antes === undefined) delete t.feita; else t.feita = antes;
+  execPendente = null;
+  salvar(); desenhar();
+});
 document.getElementById("execSalvar").onclick = () => {
   const ini = document.getElementById("execIni").value, fim = document.getElementById("execFim").value;
   let data = document.getElementById("execData").value || chaveData(new Date());
@@ -1001,7 +1021,7 @@ document.getElementById("execSalvar").onclick = () => {
   if (ini) ex.ini = ini;
   if (fim) ex.fim = fim;
   guardarExecucao(execPendente.t, execPendente.chave, ex); salvar(); desenhar();
-  popupExec.close();
+  execConfirmado = true; popupExec.close();
 };
 document.querySelectorAll("#popupExec input").forEach(c => c.onkeydown = e => {
   if (e.key === "Enter") { e.preventDefault(); document.getElementById("execSalvar").click(); }
