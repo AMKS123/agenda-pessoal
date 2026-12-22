@@ -520,6 +520,7 @@
     <div><label for="execEtapaData">Data da próxima etapa</label><input type="date" id="execEtapaData"></div>
     <div><label for="execEtapaHora">Horário</label><input type="time" id="execEtapaHora"></div>
   </div>
+  <p id="execErro" style="color:var(--late);margin:6px 0 0;font-size:.85rem"></p>
   <div class="acoes">
     <button type="button" class="btn" id="execCancelar" title="Desfaz o check: a tarefa volta a não feita">Cancelar</button>
     <button type="button" class="btn" id="execPular" style="margin-left:auto">Pular</button>
@@ -1018,6 +1019,7 @@ function perguntarExecucao(t, chave, antes) {
   const eData = document.getElementById("execEtapaData");
   eData.value = chaveData(amanha); eData.min = hoje;
   document.getElementById("execEtapaHora").value = t.hora || "";
+  document.getElementById("execErro").textContent = "";
   popupExec.showModal();
 }
 document.getElementById("execEtapa").onchange = e => {
@@ -1026,6 +1028,17 @@ document.getElementById("execEtapa").onchange = e => {
 };
 // Nova etapa: a tarefa original fica feita e uma cópia (mesmo texto, cor, tipo e descrição) entra no dia escolhido.
 // Tarefa: etapa = número da etapa (a 1ª não tem), etapaDe = id da primeira; a original ganha proxEtapa = data da próxima.
+// Confere a data e o horário da próxima etapa; com erro, mostra a mensagem e o pop-up continua aberto
+function etapaValida() {
+  if (!document.getElementById("execEtapa").checked) return true;
+  const erro = document.getElementById("execErro");
+  const data = document.getElementById("execEtapaData").value;
+  if (data && data < chaveData(new Date())) { erro.textContent = "A próxima etapa não pode ser num dia que já passou."; return false; }
+  if ((execPendente?.t.tipo || "fixa") !== "movel" && !document.getElementById("execEtapaHora").value) {
+    erro.textContent = "Tarefa fixa precisa de horário na próxima etapa."; return false;
+  }
+  erro.textContent = ""; return true;
+}
 function criarNovaEtapa() {
   if (!document.getElementById("execEtapa").checked || !execPendente) return;
   const { t, chave } = execPendente;
@@ -1038,7 +1051,7 @@ function criarNovaEtapa() {
   diaDe(data).tarefas.push(nova);
   if (!t.rec) t.proxEtapa = data; // recorrente: a série não muda
 }
-document.getElementById("execPular").onclick = () => { criarNovaEtapa(); salvar(); desenhar(); execConfirmado = true; popupExec.close(); };
+document.getElementById("execPular").onclick = () => { if (!etapaValida()) return; criarNovaEtapa(); salvar(); desenhar(); execConfirmado = true; popupExec.close(); };
 document.getElementById("execCancelar").onclick = () => popupExec.close();
 // Clique fora do pop-up (no fundo escuro) = Cancelar
 popupExec.addEventListener("click", e => {
@@ -1056,6 +1069,7 @@ popupExec.addEventListener("close", () => {
   salvar(); desenhar();
 });
 document.getElementById("execSalvar").onclick = () => {
+  if (!etapaValida()) return;
   const ini = document.getElementById("execIni").value, fim = document.getElementById("execFim").value;
   let data = document.getElementById("execData").value || chaveData(new Date());
   if (data > chaveData(new Date())) data = chaveData(new Date());
