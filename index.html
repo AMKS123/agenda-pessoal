@@ -169,6 +169,11 @@
   #form:not([data-cat=recorrente]) .so-recorrente, #form[data-cat=recorrente]:not([data-edita-rec]) .nao-recorrente { display: none; }
   .divisoria.atrasadas { color: var(--late); }
   .divisoria.atrasadas::before, .divisoria.atrasadas::after { background: var(--late); }
+  .opcao-etapa { display: flex !important; align-items: center; gap: 8px; margin: 12px 0 8px !important; font-size: .9rem !important; color: var(--text) !important; cursor: pointer; }
+  .opcao-etapa input { width: auto; margin: 0; }
+  #execEtapaCampos[hidden] { display: none !important; }
+  .tarefa .etapa { font-size: .75rem; color: var(--muted); margin-left: 8px; display: inline-block; font-variant-numeric: tabular-nums; }
+  .tarefa .texto.colorida .etapa { color: #5b5750; }
   .tarefa .dia-orig { font-size: .75rem; color: var(--late); font-variant-numeric: tabular-nums; margin-right: 8px; display: inline-block; font-weight: 600; }
   .opcoes-tipo label {
     border: 1px solid var(--line); border-radius: 10px; padding: 10px; cursor: pointer; color: var(--ink); margin: 0;
@@ -509,6 +514,11 @@
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     <div><label for="execIni">Início</label><input type="time" id="execIni"></div>
     <div><label for="execFim">Fim</label><input type="time" id="execFim"></div>
+  </div>
+  <label class="opcao-etapa"><input type="checkbox" id="execEtapa"> Nova etapa: falta outra parte, reagendar</label>
+  <div id="execEtapaCampos" hidden style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+    <div><label for="execEtapaData">Data da próxima etapa</label><input type="date" id="execEtapaData"></div>
+    <div><label for="execEtapaHora">Horário</label><input type="time" id="execEtapaHora"></div>
   </div>
   <div class="acoes">
     <button type="button" class="btn" id="execCancelar" title="Desfaz o check: a tarefa volta a não feita">Cancelar</button>
@@ -944,6 +954,13 @@ function linhaTarefa(t, chave, ehAtrasada = false) {
       texto.prepend(sp);
     }
   }
+  if (t.etapa > 1 || t.proxEtapa) { // tarefa feita em partes: número da etapa e para quando a próxima foi
+    const sp = document.createElement("span");
+    sp.className = "etapa";
+    sp.textContent = (t.etapa > 1 ? "etapa " + t.etapa : "") + (t.proxEtapa ? (t.etapa > 1 ? " " : "") + "↪ " + dataCurta(t.proxEtapa).slice(0, 5) : "");
+    sp.title = t.proxEtapa ? "Continua em uma nova etapa no dia " + dataCurta(t.proxEtapa) : "Continuação de uma etapa anterior";
+    texto.append(sp);
+  }
   const etiqueta = etiquetaReuniao(t);
   if (etiqueta) texto.append(etiqueta);
   if (ehAtrasada) { // dia em que a tarefa deveria ter sido feita
@@ -994,9 +1011,34 @@ function perguntarExecucao(t, chave, antes) {
   cData.value = hoje; cData.max = hoje; // já vem com a data de hoje; não aceita data futura
   document.getElementById("execIni").value = "";
   document.getElementById("execFim").value = "";
+  // Nova etapa: começa desmarcada; data sugerida = amanhã, mesmo horário da tarefa
+  const amanha = new Date(); amanha.setDate(amanha.getDate() + 1);
+  document.getElementById("execEtapa").checked = false;
+  document.getElementById("execEtapaCampos").hidden = true;
+  const eData = document.getElementById("execEtapaData");
+  eData.value = chaveData(amanha); eData.min = hoje;
+  document.getElementById("execEtapaHora").value = t.hora || "";
   popupExec.showModal();
 }
-document.getElementById("execPular").onclick = () => { execConfirmado = true; popupExec.close(); };
+document.getElementById("execEtapa").onchange = e => {
+  document.getElementById("execEtapaCampos").hidden = !e.target.checked;
+  if (e.target.checked) document.getElementById("execEtapaData").focus();
+};
+// Nova etapa: a tarefa original fica feita e uma cópia (mesmo texto, cor, tipo e descrição) entra no dia escolhido.
+// Tarefa: etapa = número da etapa (a 1ª não tem), etapaDe = id da primeira; a original ganha proxEtapa = data da próxima.
+function criarNovaEtapa() {
+  if (!document.getElementById("execEtapa").checked || !execPendente) return;
+  const { t, chave } = execPendente;
+  let data = document.getElementById("execEtapaData").value;
+  if (!data) { const a = new Date(); a.setDate(a.getDate() + 1); data = chaveData(a); }
+  const nova = { id: novoId(), texto: t.texto, hora: document.getElementById("execEtapaHora").value || "",
+    tipo: t.tipo || "fixa", cor: t.cor || "", notaHtml: t.notaHtml || "",
+    categoria: t.categoria === "reuniao" ? "reuniao" : "tarefa", feita: false,
+    etapa: (t.etapa || 1) + 1, etapaDe: t.etapaDe || (t.rec ? t.rec.id + ":" + chave : t.id) };
+  diaDe(data).tarefas.push(nova);
+  if (!t.rec) t.proxEtapa = data; // recorrente: a série não muda
+}
+document.getElementById("execPular").onclick = () => { criarNovaEtapa(); salvar(); desenhar(); execConfirmado = true; popupExec.close(); };
 document.getElementById("execCancelar").onclick = () => popupExec.close();
 // Clique fora do pop-up (no fundo escuro) = Cancelar
 popupExec.addEventListener("click", e => {
@@ -1020,7 +1062,7 @@ document.getElementById("execSalvar").onclick = () => {
   const ex = { data };
   if (ini) ex.ini = ini;
   if (fim) ex.fim = fim;
-  guardarExecucao(execPendente.t, execPendente.chave, ex); salvar(); desenhar();
+  guardarExecucao(execPendente.t, execPendente.chave, ex); criarNovaEtapa(); salvar(); desenhar();
   execConfirmado = true; popupExec.close();
 };
 document.querySelectorAll("#popupExec input").forEach(c => c.onkeydown = e => {
@@ -1422,7 +1464,7 @@ function desenharCalendario() {
       for (const t of itens.slice(0, mostrar)) {
         const chip = document.createElement("span");
         chip.className = "chip" + (t.tipo === "movel" ? " movel" : "") + (t.feita ? " feita" : "") + (atrasada(t, chave) ? " atrasada" : "");
-        chip.textContent = (ICONE_CATEGORIA[t.categoria] || "") + (t.hora ? t.hora + " " : "") + t.texto;
+        chip.textContent = (ICONE_CATEGORIA[t.categoria] || "") + (t.hora ? t.hora + " " : "") + t.texto + (t.etapa > 1 ? ` (etapa ${t.etapa})` : "");
         if (t.cor && !chip.classList.contains("atrasada")) { chip.style.background = t.cor; chip.classList.add("colorida"); }
         cel.append(chip);
       }
